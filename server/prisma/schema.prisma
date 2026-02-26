@@ -1,0 +1,248 @@
+// This is your Prisma schema file
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String   @unique
+  password  String
+  phone     String?
+  role      Role     @default(STUDENT)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  student Student?
+  driver  Driver?
+
+  @@map("users")
+}
+
+model Student {
+  id          Int     @id @default(autoincrement())
+  userId      Int     @unique
+  studentCode String  @unique  // e.g. STU2024001
+  rollNumber  String  @unique
+  address     String
+  parentName  String?
+  parentPhone String?
+  parentEmail String?
+  year        String? // 1st, 2nd, 3rd, 4th year
+  branch      String? // CSE, ECE, etc.
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nfcCard       NfcCard?
+  busAssignment BusAssignment?
+  attendance    Attendance[]
+  tapLogs       TapLog[]
+  busChangeRequests BusChangeRequest[]
+
+  @@map("students")
+}
+
+model Driver {
+  id             Int     @id @default(autoincrement())
+  userId         Int     @unique
+  licenseNumber  String  @unique
+  experience     Int?    // years
+  phone          String
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bus  Bus?
+
+  @@map("drivers")
+}
+
+model Bus {
+  id         Int    @id @default(autoincrement())
+  busNumber  String @unique
+  plateNumber String @unique
+  capacity   Int
+  model      String?
+  driverId   Int?   @unique
+  isActive   Boolean @default(true)
+  createdAt  DateTime @default(now())
+
+  driver        Driver?        @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  routes        BusRoute[]
+  assignments   BusAssignment[]
+  tapLogs       TapLog[]
+  issues        BusIssue[]
+
+  @@map("buses")
+}
+
+model Route {
+  id        Int      @id @default(autoincrement())
+  name      String
+  startPoint String
+  endPoint  String
+  stops     Json     // Array of {name, lat, lng, order, arrivalTime}
+  shift     Shift    @default(MORNING)
+  departureTime String  // e.g. "07:30"
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  buses BusRoute[]
+
+  @@map("routes")
+}
+
+model BusRoute {
+  id      Int @id @default(autoincrement())
+  busId   Int
+  routeId Int
+
+  bus   Bus   @relation(fields: [busId], references: [id], onDelete: Cascade)
+  route Route @relation(fields: [routeId], references: [id], onDelete: Cascade)
+
+  @@unique([busId, routeId])
+  @@map("bus_routes")
+}
+
+model BusAssignment {
+  id         Int      @id @default(autoincrement())
+  busId      Int
+  studentId  Int      @unique
+  seatNumber Int
+  assignedAt DateTime @default(now())
+
+  bus     Bus     @relation(fields: [busId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@map("bus_assignments")
+}
+
+model NfcCard {
+  id        Int      @id @default(autoincrement())
+  cardUid   String   @unique
+  studentId Int      @unique
+  isActive  Boolean  @default(true)
+  issuedAt  DateTime @default(now())
+
+  student Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  tapLogs TapLog[]
+
+  @@map("nfc_cards")
+}
+
+model TapLog {
+  id          Int       @id @default(autoincrement())
+  cardUid     String
+  studentId   Int
+  busId       Int
+  direction   Direction  // IN or OUT
+  tapTime     DateTime   @default(now())
+  isValid     Boolean    @default(true)
+  invalidReason String?  // e.g. "Not eligible for evening bus"
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  bus     Bus     @relation(fields: [busId], references: [id], onDelete: Cascade)
+  nfcCard NfcCard @relation(fields: [cardUid], references: [cardUid], onDelete: Cascade)
+
+  @@map("tap_logs")
+}
+
+model Attendance {
+  id           Int      @id @default(autoincrement())
+  studentId    Int
+  date         DateTime @db.Date
+  morningTap   DateTime?
+  eveningTap   DateTime?
+  morningBusId Int?
+  eveningBusId Int?
+  status       AttendanceStatus @default(ABSENT)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, date])
+  @@map("attendance")
+}
+
+model BusIssue {
+  id          Int       @id @default(autoincrement())
+  busId       Int
+  type        IssueType
+  description String
+  severity    Severity  @default(MEDIUM)
+  status      IssueStatus @default(OPEN)
+  reportedAt  DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  bus Bus @relation(fields: [busId], references: [id], onDelete: Cascade)
+
+  @@map("bus_issues")
+}
+
+model BusChangeRequest {
+  id         Int           @id @default(autoincrement())
+  studentId  Int
+  reason     String
+  status     RequestStatus @default(PENDING)
+  requestedAt DateTime     @default(now())
+  resolvedAt  DateTime?
+  adminNote   String?
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@map("bus_change_requests")
+}
+
+// ENUMS
+enum Role {
+  ADMIN
+  STUDENT
+  DRIVER
+}
+
+enum Shift {
+  MORNING
+  EVENING
+  BOTH
+}
+
+enum Direction {
+  IN
+  OUT
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+}
+
+enum IssueType {
+  BREAKDOWN
+  DELAY
+  ROUTE_CHANGE
+  OTHER
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum IssueStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
